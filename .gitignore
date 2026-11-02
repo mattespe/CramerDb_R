@@ -10,3 +10,16 @@
 *.key
 *.p12
 credentials*
+# sandbox /dev/null placeholders and local Claude state
+.claude/
+.bashrc
+.bash_profile
+.profile
+.zshrc
+.zprofile
+.gitconfig
+.gitmodules
+.mcp.json
+.ripgreprc
+.vscode
+.idea
