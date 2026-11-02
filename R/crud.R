@@ -178,7 +178,8 @@ upsert <- function(url, data, headers = list(), id_col = "id",
     .post_one(url, row, headers, style, timeout, max_tries)
     return("created")
   }
-  if (.patch_one(.join_url(url, rid), row, headers, style, timeout, max_tries))
+  if (.patch_one(.join_url(url, rid), row, headers, style, timeout, max_tries,
+                 missing_ok = TRUE))
     return("updated")
   if (identical(on_missing, "error"))
     stop(sprintf("upsert(): %s '%s' returned 404; it is missing or not visible to your account.",
@@ -208,19 +209,40 @@ upsert <- function(url, data, headers = list(), id_col = "id",
   invisible(NULL)
 }
 
-.as_row_list <- function(df, id_col = "id") {
-  if (inherits(df, "sf")) {
-    if (!requireNamespace("sf", quietly = TRUE))
-      stop("Package 'sf' is required to send sf objects.", call. = FALSE)
-    geom   <- sf::st_geometry(df)
-    coords <- suppressWarnings(sf::st_coordinates(geom))
-    df$.lon <- if (nrow(coords) == nrow(df) && ncol(coords) >= 2) coords[, 1] else NA_real_
-    df$.lat <- if (nrow(coords) == nrow(df) && ncol(coords) >= 2) coords[, 2] else NA_real_
-    df <- sf::st_drop_geometry(df)
+# Split sf POINT geometry into .lon/.lat; anything else would be sent as null.
+.sf_points_to_lonlat = function(df)
+{
+  if (!requireNamespace("sf", quietly = TRUE))
+    stop("Package 'sf' is required to send sf objects.", call. = FALSE)
+  geom = sf::st_geometry(df)
+  empty = sf::st_is_empty(geom)
+  types = as.character(sf::st_geometry_type(geom))
+  bad = unique(types[!empty & types != "POINT"])
+  if (length(bad))
+    stop("Only POINT geometries can be sent; found: ", paste(bad, collapse = ", "),
+         ". Drop or convert the geometry first (e.g. sf::st_drop_geometry()).",
+         call. = FALSE)
+  df = sf::st_drop_geometry(df)
+  df$.lon = NA_real_
+  df$.lat = NA_real_
+  if (any(!empty)) {
+    xy = sf::st_coordinates(geom[!empty])
+    df$.lon[!empty] = xy[, 1]
+    df$.lat[!empty] = xy[, 2]
   }
+  df
+}
+
+.as_row_list = function(df, id_col = "id")
+{
+  if (inherits(df, "sf")) df = .sf_points_to_lonlat(df)
+  # col[[i]] unwraps list-column cells; df[i, ] would send them as [[...]]
+  cols = as.list(df)
   lapply(seq_len(nrow(df)), function(i) {
-    row = lapply(as.list(df[i, , drop = FALSE]),
-                 function(v) if (length(v) == 1 && is.na(v)) NULL else v)
+    row = lapply(cols, function(col) {
+      v = col[[i]]
+      if (length(v) == 1 && is.atomic(v) && is.na(v)) NULL else v
+    })
     # a key has no null form; drop it so the server assigns one (other NA
     # fields still go out as explicit JSON nulls)
     if (id_col %in% names(row) && is.null(row[[id_col]])) row[[id_col]] = NULL
@@ -241,8 +263,10 @@ upsert <- function(url, data, headers = list(), id_col = "id",
   req <- .add_headers(req, headers)
   req <- httr2::req_method(req, method)
   req <- httr2::req_body_json(req, data = body, auto_unbox = TRUE, digits = NA, null = "null")
+  # a 503 may come after a POST was committed; retrying it would duplicate the record
+  transient = if (identical(method, "POST")) 429L else c(429L, 503L)
   req <- httr2::req_retry(req, max_tries = max_tries,
-                          is_transient = \(r) httr2::resp_status(r) %in% c(429L, 503L))
+                          is_transient = \(r) httr2::resp_status(r) %in% transient)
   req <- httr2::req_error(req, is_error = function(resp) FALSE)
   res <- httr2::req_perform(req)
   .check_no_redirect(res)
@@ -259,10 +283,21 @@ upsert <- function(url, data, headers = list(), id_col = "id",
                .sanitize(err_msg)), call. = FALSE)
 }
 
-.post_one  <- function(url, row, headers, style, timeout, max_tries)
-  .send_json("POST",  url, .row_payload(row, style), headers, timeout, max_tries)
-.patch_one <- function(url, row, headers, style, timeout, max_tries)
-  .send_json("PATCH", url, .row_payload(row, style), headers, timeout, max_tries)
+# .send_json() returns FALSE on 404. Only upsert's PATCH treats that as "not
+# there yet"; everywhere else it is a failed row, not a success.
+.write_one = function(method, url, row, headers, style, timeout, max_tries,
+                      missing_ok = FALSE)
+{
+  found = .send_json(method, url, .row_payload(row, style), headers, timeout, max_tries)
+  if (!found && !missing_ok)
+    stop(sprintf("HTTP 404 Not Found: %s %s", method, .sanitize(url)), call. = FALSE)
+  found
+}
+
+.post_one = function(url, row, headers, style, timeout, max_tries)
+  .write_one("POST", url, row, headers, style, timeout, max_tries)
+.patch_one = function(url, row, headers, style, timeout, max_tries, missing_ok = FALSE)
+  .write_one("PATCH", url, row, headers, style, timeout, max_tries, missing_ok)
 
 .row_payload <- function(row, style = "plain") {
   if (identical(style, "feature")) {

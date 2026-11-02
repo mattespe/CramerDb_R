@@ -1,6 +1,6 @@
 # cramerDBlite
 
-**cramerdb** is an R package for interacting with the CramerDB API. It provides simple functions to explore endpoints, fetch data into data frames or spatial objects (sf), and push data back to the database.
+**cramerdb** is an R package for interacting with the CramerDB API. It provides simple functions to explore endpoints, fetch data into data frames, and push data back to the database.
 
 **cramerDBlite** is a modified version of the `cramerdb` package. The modifications focused on:
 
@@ -151,7 +151,7 @@ fields("seine/event/")
 
 ## Fetching Data (Pull)
 
-The `fetch()` function retrieves data from the API and converts it into R data frames or spatial objects.
+The `fetch()` function retrieves data from the API and converts it into an R data frame.
 
 ### Basic Fetch
 
@@ -181,14 +181,24 @@ events <- fetch("https://cramerdb.com/api/seine/event/")
 
 ### Spatial Data (GeoJSON)
 
-If the endpoint returns GeoJSON with point coordinates, `fetch()` automatically returns an `sf` spatial object:
+For an endpoint that returns GeoJSON, `fetch()` returns a plain data frame.
+Each feature's properties become columns, and its id becomes the `id` column.
+The geometry is not returned.
 
 ```r
-# Returns an sf tibble with geometry column
 sites <- fetch("core/site/")
+```
 
-# Disable spatial conversion if you just want a regular data frame
-sites_df <- fetch("core/site/", as_sf = FALSE)
+### Nested Fields
+
+Most fields hold a single value and become ordinary columns. A missing or null
+value becomes `NA`. Some fields hold an array or an object (e.g. a list of
+related ids). These become list-columns (i.e. columns whose cells can each
+hold a vector or list). Each cell holds the value as the API sent it:
+
+```r
+df <- fetch("lab/scales/")
+names(Filter(is.list, df))   # which columns are list-columns
 ```
 
 ### Pagination
@@ -308,6 +318,11 @@ sites <- st_as_sf(
 # Push spatial data
 create("core/site/", sites)
 ```
+
+Only POINT geometries can be sent. Any other geometry type (e.g. a polygon)
+stops with an error before anything is sent. Use `sf::st_drop_geometry()` to
+send the attributes alone. A row with an empty geometry is sent with a null
+geometry.
 
 ---
 
@@ -454,7 +469,7 @@ updated_events <- fetch("seine/event/")
 
 | Function | Description |
 |----------|-------------|
-| `fetch(url)` | Fetch data into a data frame/sf object |
+| `fetch(url)` | Fetch data into a data frame |
 | `create(url, data)` | Create new records (POST) |
 | `update(url, data)` | Update existing records (PATCH) |
 | `upsert(url, data)` | Create or update records |
@@ -474,7 +489,6 @@ updated_events <- fetch("seine/event/")
 |----------|-------------|
 | `endpoints(path)` | List available API endpoints |
 | `fields(path)` | List field names at an endpoint |
-
 
 ---
 

@@ -40,3 +40,9 @@ A \code{data.frame}.
 Follows DRF pagination automatically and normalizes both plain JSON arrays
 and GeoJSON FeatureCollections into a \code{data.frame}.
 }
+\details{
+Each field becomes one column. A field holding single values becomes an
+ordinary column, with \code{NA} where the API sent null or nothing. A field
+holding arrays or objects becomes a list-column, with each cell holding the
+value as sent. GeoJSON geometry is not returned.
+}

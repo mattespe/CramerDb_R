@@ -3,6 +3,11 @@
 #' Follows DRF pagination automatically and normalizes both plain JSON arrays
 #' and GeoJSON FeatureCollections into a `data.frame`.
 #'
+#' Each field becomes one column. A field holding single values becomes an
+#' ordinary column, with `NA` where the API sent null or nothing. A field
+#' holding arrays or objects becomes a list-column, with each cell holding the
+#' value as sent. GeoJSON geometry is not returned.
+#'
 #' @param url Character. Full URL or relative path (e.g. `"tagging/event/"`).
 #' @param headers Named list of additional HTTP headers.
 #' @param base_url Character. Base API URL.
@@ -127,62 +132,42 @@ whoami <- function(base_url = "https://cramerdb.com/api/",
     "geometry" %in% names(x) && !is.null(x[["properties"]])
 }
 
-.sanitize_nested <- function(val) {
-  if (is.null(val) || length(val) == 0) return(NA)
-  if (!is.list(val)) return(val)
-  cleaned <- lapply(val, .sanitize_nested)
-  names(cleaned) <- names(val)
-  cleaned
+# One field's values across all records -> one column. Scalars become an
+# atomic vector (NULL/empty -> NA); anything nested or multi-valued makes the
+# whole column a list-column, so no value is flattened or lost.
+.build_column = function(vals)
+{
+  missing = lengths(vals) == 0L
+  scalar = vapply(vals, function(v) is.atomic(v) && length(v) == 1L, logical(1L))
+  if (!all(missing | scalar)) {
+    vals[missing] = list(NA)
+    return(vals)
+  }
+  # the logical NA placeholder takes the type unlist() settles on
+  out = rep(NA, length(vals))
+  if (any(!missing)) out[!missing] = unlist(vals[!missing], use.names = FALSE)
+  out
 }
 
-.nulls_to_na <- function(x) {
-  if (!is.list(x)) return(if (is.null(x)) NA else x)
-  result <- lapply(x, function(val) {
-    if (is.null(val) || length(val) == 0) return(NA)
-    if (is.list(val) || length(val) > 1)  return(list(.sanitize_nested(val)))
-    val
-  })
-  names(result) <- names(x)
-  result
+# Records (named lists) -> data.frame, built column by column
+.objects_to_tbl = function(items)
+{
+  if (!length(items)) return(data.frame())
+  keys = unique(unlist(lapply(items, names), use.names = FALSE))
+  cols = lapply(keys, function(k) .build_column(lapply(items, `[[`, k)))
+  names(cols) = keys
+  list2DF(cols, nrow = length(items))
 }
 
-.bind_rows <- function(rows) {
-  rows <- rows[!vapply(rows, is.null, logical(1L))]
-  if (length(rows) == 0) return(data.frame())
-  all_cols <- unique(unlist(lapply(rows, names)))
-
-  cols <- lapply(all_cols, function(nm) {
-    vals <- lapply(rows, function(df) if (nm %in% names(df)) df[[nm]] else NA)
-    tryCatch(
-      do.call(c, vals),
-      error = function(e) as.character(vapply(vals, format, character(1L)))
-    )
+# Features -> records (feature id first, then properties) -> data.frame
+.features_to_tbl = function(features)
+{
+  records = lapply(Filter(.is_feature, features), function(f) {
+    props = f[["properties"]]
+    props[["id"]] = NULL
+    c(list(id = as.character(f[["id"]] %||% NA_character_)), props)
   })
-  names(cols) <- all_cols
-
-  result <- as.data.frame(cols, stringsAsFactors = FALSE)
-  rownames(result) <- NULL
-  result
-}
-
-.features_to_tbl <- function(features) {
-  if (length(features) == 0) return(data.frame())
-  rows <- lapply(features, function(f) {
-    if (!.is_feature(f)) return(NULL)
-    prop <- .nulls_to_na(f[["properties"]] %||% list())
-    df   <- as.data.frame(prop, stringsAsFactors = FALSE)
-    df$id <- as.character(f[["id"]] %||% NA_character_)
-    df[c("id", setdiff(names(df), "id"))]
-  })
-  .bind_rows(rows)
-}
-
-.objects_to_tbl <- function(items) {
-  if (length(items) == 0) return(data.frame())
-  rows <- lapply(items, function(x) {
-    as.data.frame(.nulls_to_na(x), stringsAsFactors = FALSE)
-  })
-  .bind_rows(rows)
+  .objects_to_tbl(records)
 }
 
 .normalize_pages_to_df <- function(pages) {
@@ -218,5 +203,5 @@ whoami <- function(base_url = "https://cramerdb.com/api/",
   }
 
   # Single object
-  as.data.frame(pages[[1]], stringsAsFactors = FALSE)
+  .objects_to_tbl(list(pages[[1]]))
 }

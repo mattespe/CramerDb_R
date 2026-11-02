@@ -28,22 +28,47 @@ stopifnot(
     "https://api.cramerdb.com/rest/evil.example/x"
 )
 
-# --- .nulls_to_na -------------------------------------------------------------
-x <- list(a = 1, b = NULL, c = list())
-r <- cramerDBlite:::.nulls_to_na(x)
-stopifnot(is.na(r$b), is.na(r$c))
+# --- .objects_to_tbl ----------------------------------------------------------
+r <- cramerDBlite:::.objects_to_tbl(list(list(a = 1L, b = "x"), list(a = 2L)))
+stopifnot(nrow(r) == 2, identical(names(r), c("a", "b")), is.na(r$b[2]),
+          is.integer(r$a), is.character(r$b))
 
-# a nested empty list (e.g. an array containing an empty object) must not
-# reach as.data.frame() as a zero-length node -- it broke row-count inference
-x2 <- list(a = 1, related = list(list()))
-r2 <- cramerDBlite:::.nulls_to_na(x2)
-stopifnot(is.data.frame(as.data.frame(r2, stringsAsFactors = FALSE)))
+# NULL and empty arrays become NA; nested values become a list-column
+r <- cramerDBlite:::.objects_to_tbl(list(
+  list(a = 1, b = NULL, c = list(), tags = list(1L, 2L)),
+  list(a = 2, related = list(list()), tags = list())))
+stopifnot(nrow(r) == 2, is.na(r$b[1]), is.na(r$c[1]), is.list(r$tags),
+          identical(r$tags[[1]], list(1L, 2L)), identical(r$tags[[2]], NA),
+          identical(r$related[[2]], list(list())))
 
-# --- .bind_rows ---------------------------------------------------------------
-df1 <- data.frame(a = 1L, b = "x", stringsAsFactors = FALSE)
-df2 <- data.frame(a = 2L, stringsAsFactors = FALSE)
-r <- cramerDBlite:::.bind_rows(list(df1, df2))
-stopifnot(nrow(r) == 2, ncol(r) == 2, is.na(r$b[2]))
+# a single object (detail endpoint) with null and nested fields
+r <- cramerDBlite:::.normalize_pages_to_df(list(list(id = 1L, note = NULL,
+                                                     sub = list(a = 1L))))
+stopifnot(nrow(r) == 1, is.na(r$note), identical(r$sub[[1]], list(a = 1L)))
+
+# Random messy pages: every record and field must reach the data.frame intact.
+random_value <- function(k)
+  switch(k, 7L, 3.25, "abc", TRUE, NULL, list(), list(1L, 2L),
+         list(a = "x", b = list(c = 1L)), "")
+set.seed(42)
+fields <- c("site", "count", "depth", "flag", "notes", "tags")
+records <- lapply(1:250, function(i) {
+  rec <- list(id = i)
+  for (f in sample(fields, sample(length(fields), 1))) rec[f] <- list(random_value(sample(9, 1)))
+  rec
+})
+starts <- seq(1, 250, by = 40)
+pages <- lapply(starts, function(s) list(count = 250L, results = records[s:min(250, s + 39)]))
+tbl <- cramerDBlite:::.normalize_pages_to_df(pages)
+stopifnot(nrow(tbl) == 250, setequal(names(tbl), c("id", fields)))
+for (k in names(tbl)) for (i in seq_along(records)) {
+  raw <- records[[i]][[k]]
+  cell <- if (is.list(tbl[[k]])) tbl[[k]][[i]] else tbl[[k]][i]
+  ok <- if (length(raw) == 0) identical(cell, NA) || (is.atomic(cell) && is.na(cell))
+        else if (is.list(tbl[[k]])) identical(cell, raw)
+        else identical(as.character(cell), as.character(raw))
+  if (!ok) stop(sprintf("row %d field '%s' lost in normalization", i, k))
+}
 
 # --- .chunk_indices -----------------------------------------------------------
 chunks <- cramerDBlite:::.chunk_indices(5, 2)
@@ -205,6 +230,34 @@ with_stub(".send_json", stub_methods, {
   ok <- muffled(upsert("x/", data.frame(id = "abc", name = "a", stringsAsFactors = FALSE)))
   stopifnot(identical(methods, c("PATCH", "POST")), identical(ok, TRUE))
 })
+
+# --- a 404 on create/update is a failed row, not a success ---------------------
+not_found <- function(method, url, body, headers, timeout, max_tries) FALSE
+with_stub(".send_json", not_found, {
+  stopifnot(
+    errs(create("x/", rows3)),
+    errs(update("x/", data.frame(id = 1L, name = "a"))),
+    identical(muffled(create("x/", rows3, on_error = "continue")), FALSE),
+    warns(update("x/", data.frame(id = 1L, name = "a"), on_error = "continue"))
+  )
+})
+
+# --- .as_row_list: list-columns and sf geometry -------------------------------
+lc <- data.frame(id = 1:2)
+lc$tags <- list(c(1, 2), "x")
+r <- cramerDBlite:::.as_row_list(lc, "id")
+stopifnot(identical(r[[1]]$tags, c(1, 2)), identical(r[[2]]$tags, "x"))
+
+if (requireNamespace("sf", quietly = TRUE)) {
+  pts <- sf::st_sf(id = 1:2, geometry = sf::st_sfc(sf::st_point(c(-121, 38)),
+                                                   sf::st_point()))
+  r <- cramerDBlite:::.as_row_list(pts, "id")
+  # an empty point only blanks its own row
+  stopifnot(r[[1]]$.lon == -121, r[[1]]$.lat == 38, is.null(r[[2]]$.lon))
+  poly <- sf::st_sf(id = 1L, geometry = sf::st_sfc(
+    sf::st_polygon(list(rbind(c(0, 0), c(1, 0), c(1, 1), c(0, 0))))))
+  stopifnot(errs(cramerDBlite:::.as_row_list(poly, "id")))
+}
 
 # --- .sanitize ----------------------------------------------------------------
 stopifnot(identical(cramerDBlite:::.sanitize("ok\033[2Jwiped"), "ok[2Jwiped"))
