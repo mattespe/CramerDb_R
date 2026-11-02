@@ -259,6 +259,24 @@ if (requireNamespace("sf", quietly = TRUE)) {
   stopifnot(errs(cramerDBlite:::.as_row_list(poly, "id")))
 }
 
+# --- choices ------------------------------------------------------------------
+schema <- list(
+  size_class = list(type = "choice", choices = list(
+    list(value = 1L, display_name = "Small"), list(value = 2L, display_name = "Large"))),
+  method = list(type = "choice", choices = list(list(value = "bp", display_name = "Backpack"))),
+  notes = list(type = "string"))
+with_stub(".options_field_info", function(url, headers, timeout, max_tries) schema, {
+  r <- suppressMessages(choices("x/"))
+  stopifnot(nrow(r) == 3, identical(r$field, c("size_class", "size_class", "method")),
+            identical(r$label[3], "Backpack"))
+  r <- suppressMessages(choices("x/", field = "size_class"))
+  stopifnot(identical(r$value, 1:2))
+  stopifnot(warns(suppressMessages(choices("x/", field = "notes"))))
+})
+with_stub(".options_field_info", function(url, headers, timeout, max_tries) NULL, {
+  stopifnot(is.null(suppressMessages(choices("x/"))))
+})
+
 # --- .sanitize ----------------------------------------------------------------
 stopifnot(identical(cramerDBlite:::.sanitize("ok\033[2Jwiped"), "ok[2Jwiped"))
 

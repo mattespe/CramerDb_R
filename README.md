@@ -147,6 +147,25 @@ fields("seine/event/")
 #   ...
 ```
 
+### Look Up Coded Values
+
+Many fields store a code instead of text (e.g. `size_class = 3`). The
+`choices()` function shows what each code means. It returns the lookup table
+invisibly, so you can save it and join it to fetched data:
+
+```r
+choices("macro/macroinvertebrates/")
+# Choices at https://cramerdb.com/api/macro/macroinvertebrates/
+# size_class
+#   1  Small
+#   2  Large
+
+sizes <- choices("macro/macroinvertebrates/", field = "size_class")
+```
+
+The API only provides this information to accounts with write access to the
+endpoint. For other accounts, `choices()` prints a note and returns `NULL`.
+
 ---
 
 ## Fetching Data (Pull)
@@ -489,6 +508,8 @@ updated_events <- fetch("seine/event/")
 |----------|-------------|
 | `endpoints(path)` | List available API endpoints |
 | `fields(path)` | List field names at an endpoint |
+| `choices(path)` | List what each code means for choice fields |
+
 
 ---
 

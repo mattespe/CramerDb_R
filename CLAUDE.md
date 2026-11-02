@@ -32,7 +32,7 @@ There is also an integration script at `inst/scripts/test_integration.R` that re
 - `R/auth.R` — token storage/retrieval: `set_token`/`get_token` (disabled, always error), `clear_token`. Token lookup priority: R options (`cramerdb.token`) → `CRAMERDB_TOKEN` env var, via internal `.get_token()`.
 - `R/fetch.R` — `fetch()`, `whoami()`, and their pagination/normalization pipeline.
 - `R/crud.R` — `create()`, `update()`, `upsert()`, and their HTTP helpers.
-- `R/endpoints.R` — `endpoints()` and `fields()` for API discovery.
+- `R/endpoints.R` — `endpoints()`, `fields()`, `choices()` for API discovery; the latter two share `.options_field_info()`.
 - `R/utils.R` — all shared internal helpers: `%||%`, `.normalize_url()`, `.check_url_trusted()`, `.add_headers()`, `.is_verbose()`, `.join_url()`.
 
 ### Key internal patterns
