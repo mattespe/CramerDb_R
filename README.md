@@ -51,7 +51,7 @@ upsert("seine/event/", new_or_updated_events)
 
 ### Set Your Token
 
-Get your API token from the CramerDB web interface (https://cramerdb.com/admin/user/).
+Get your API token from the CramerDB web interface (https://internal.cramerdb.com/account).
 
 `set_token()` is disabled and stops with an error if you call it. It used to print the token to the console and record it in `.Rhistory`, which is often saved or shared accidentally.
 
@@ -219,6 +219,22 @@ hold a vector or list). Each cell holds the value as the API sent it:
 df <- fetch("lab/scales/")
 names(Filter(is.list, df))   # which columns are list-columns
 ```
+
+### Raw Values vs. Labels
+
+By default the `fetch()` function returns each value as it is stored. A related
+record such as `species` comes back as its UUID, which you can join to
+`fetch("core/species/")`. A coded field comes back as its code. The `choices()`
+function shows what each code means. Set `labels = TRUE` to get readable labels
+instead:
+
+```r
+fish <- fetch("snorkel/fish/")                 # species = "4be92a7b-..."
+fish <- fetch("snorkel/fish/", labels = TRUE)  # species = "California Roach"
+```
+
+Stored values are what `update()` and `upsert()` expect, so fetch without
+labels when you plan to edit and send records back.
 
 ### Pagination
 

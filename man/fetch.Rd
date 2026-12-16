@@ -9,6 +9,7 @@ fetch(
   headers = list(),
   base_url = "https://cramerdb.com/api/",
   query = list(),
+  labels = FALSE,
   verbose = getOption("cramerdb_verbose", FALSE),
   timeout = 60L,
   max_tries = 3L,
@@ -23,6 +24,9 @@ fetch(
 \item{base_url}{Character. Base API URL.}
 
 \item{query}{Named list of query parameters appended to the URL.}
+
+\item{labels}{Logical. Return display labels instead of stored values.
+Default \code{FALSE}.}
 
 \item{verbose}{Logical. Print pagination progress. Defaults to
 \code{getOption("cramerdb_verbose", FALSE)}.}
@@ -45,4 +49,9 @@ Each field becomes one column. A field holding single values becomes an
 ordinary column, with \code{NA} where the API sent null or nothing. A field
 holding arrays or objects becomes a list-column, with each cell holding the
 value as sent. GeoJSON geometry is not returned.
+
+By default each field holds the value as stored. A related record comes
+back as its id (e.g. a species UUID), and a coded field comes back as its
+code (see \code{\link[=choices]{choices()}}). Set \code{labels = TRUE} to get readable labels instead,
+such as a species common name.
 }

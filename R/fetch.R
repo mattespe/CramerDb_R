@@ -8,10 +8,17 @@
 #' holding arrays or objects becomes a list-column, with each cell holding the
 #' value as sent. GeoJSON geometry is not returned.
 #'
+#' By default each field holds the value as stored. A related record comes
+#' back as its id (e.g. a species UUID), and a coded field comes back as its
+#' code (see [choices()]). Set `labels = TRUE` to get readable labels instead,
+#' such as a species common name.
+#'
 #' @param url Character. Full URL or relative path (e.g. `"tagging/event/"`).
 #' @param headers Named list of additional HTTP headers.
 #' @param base_url Character. Base API URL.
 #' @param query Named list of query parameters appended to the URL.
+#' @param labels Logical. Return display labels instead of stored values.
+#'   Default `FALSE`.
 #' @param verbose Logical. Print pagination progress. Defaults to
 #'   `getOption("cramerdb_verbose", FALSE)`.
 #' @param timeout Integer. Request timeout in seconds. Default 60.
@@ -20,7 +27,7 @@
 #' @return A `data.frame`.
 #' @export
 fetch <- function(url, headers = list(), base_url = "https://cramerdb.com/api/",
-                  query = list(),
+                  query = list(), labels = FALSE,
                   verbose = getOption("cramerdb_verbose", FALSE),
                   timeout = 60L, max_tries = 3L, max_pages = 1000L) {
   headers  <- .auth_headers(headers)
@@ -32,7 +39,7 @@ fetch <- function(url, headers = list(), base_url = "https://cramerdb.com/api/",
     url   <- do.call(httr2::req_url_query, c(list(httr2::request(url)), query))$url
   }
 
-  .normalize_pages_to_df(.fetch_pages(url, headers, verbose = verbose,
+  .normalize_pages_to_df(.fetch_pages(url, headers, labels = labels, verbose = verbose,
                                       timeout = timeout, max_tries = max_tries,
                                       max_pages = max_pages))
 }
@@ -80,7 +87,7 @@ whoami <- function(base_url = "https://cramerdb.com/api/",
   httr2::resp_body_json(res, simplifyVector = FALSE)
 }
 
-.fetch_pages <- function(url, headers = list(), labels = TRUE, verbose = FALSE,
+.fetch_pages <- function(url, headers = list(), labels = FALSE, verbose = FALSE,
                          timeout, max_tries, max_pages = 1000L) {
   body <- .fetch_once(url, headers, labels = labels, timeout = timeout, max_tries = max_tries)
 

@@ -133,7 +133,7 @@ options(old_opts)
 # Stub .fetch_once so no network is needed.
 stub_pages <- function(nexts) {
   i <- 0L
-  function(url, headers = list(), labels = TRUE, timeout, max_tries) {
+  function(url, headers = list(), labels = FALSE, timeout, max_tries) {
     i <<- i + 1L
     list(results = list(list(id = i)), count = 99L, `next` = nexts[[min(i, length(nexts))]])
   }
@@ -164,7 +164,7 @@ with_stub(".fetch_once", stub_pages(list("https://api.cramerdb.com/rest/x/?page=
 # max_pages caps an endless but always-new sequence of 'next' links
 endless <- local({
   n <- 0L
-  function(url, headers = list(), labels = TRUE, timeout, max_tries) {
+  function(url, headers = list(), labels = FALSE, timeout, max_tries) {
     n <<- n + 1L
     list(results = list(list(id = n)), count = 1e6L,
          `next` = sprintf("https://api.cramerdb.com/rest/x/?page=%d", n))
@@ -179,6 +179,28 @@ with_stub(".fetch_once", endless, {
   )
   stopifnot(length(pages) == 4L)
 })
+
+# --- fetch(labels =): labels=1 is requested only when asked -------------------
+seen_labels = logical()
+record_labels = function(url, headers = list(), labels = FALSE, timeout, max_tries)
+{
+  seen_labels <<- c(seen_labels, labels)
+  nxt = if (length(seen_labels) %% 2L == 1L) "https://cramerdb.com/api/x/?page=2"
+  list(results = list(list(id = length(seen_labels))), count = 2L, `next` = nxt)
+}
+
+old_opts = options(cramerdb.token = "tok")
+with_stub(".fetch_once", record_labels, {
+  fetch("x/")
+  stopifnot(identical(seen_labels, c(FALSE, FALSE)))
+  seen_labels = logical()
+  fetch("x/", labels = TRUE)
+  stopifnot(identical(seen_labels, c(TRUE, TRUE)))
+  seen_labels = logical()
+  cramerDBlite:::.fetch_pages("https://cramerdb.com/api/x/", timeout = 1L, max_tries = 1L)
+  stopifnot(identical(seen_labels, c(FALSE, FALSE)))
+})
+options(old_opts)
 
 # --- on_error -----------------------------------------------------------------
 # Stub .send_json so no network is needed; count how many rows were attempted.

@@ -43,7 +43,7 @@ There is also an integration script at `inst/scripts/test_integration.R` that re
 
 **URL normalization**: `.normalize_url(url, base_url)` prepends `base_url` to relative paths (uses `httr2::url_parse` with a `base_url` argument).
 
-**fetch() pipeline**: `fetch()` → `.fetch_pages()` (handles DRF pagination via `next` links, prints progress when `verbose = TRUE`) → `.normalize_pages_to_df()` (dispatches to `.features_to_tbl()` for GeoJSON FeatureCollections or `.objects_to_tbl()` for plain JSON arrays). `.objects_to_tbl()` builds column-wise via `.build_column()` + `list2DF()`: nested/multi-valued fields become list-columns. `fetch()` always returns a plain data.frame, never an `sf` object or tibble.
+**fetch() pipeline**: `fetch()` → `.fetch_pages()` (handles DRF pagination via `next` links, prints progress when `verbose = TRUE`) → `.normalize_pages_to_df()` (dispatches to `.features_to_tbl()` for GeoJSON FeatureCollections or `.objects_to_tbl()` for plain JSON arrays). `.objects_to_tbl()` builds column-wise via `.build_column()` + `list2DF()`: nested/multi-valued fields become list-columns. `fetch()` always returns a plain data.frame, never an `sf` object or tibble. `?labels=1` is sent only when `fetch(labels = TRUE)`; default is raw stored values (matches upstream).
 
 **Upstream**: `fishsciences/CramerDb_R` is a rewrite with no shared git history; port changes by hand. It deliberately differs on keyring, set/get_token, startup update check, tibble output, and parallel writes — don't port those.
 
